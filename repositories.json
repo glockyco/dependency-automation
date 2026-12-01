@@ -3,18 +3,28 @@
   "repositories": [
     {
       "repository": "nix-config",
+      "mode": "nix",
       "branch": "automation/update-nix-dependencies",
       "paths": ["flake.lock"],
       "commands": [["nix", "flake", "update"]]
     },
     {
+      "repository": "nix-config",
+      "mode": "plannotator",
+      "branch": "automation/update-plannotator",
+      "paths": ["flake.nix", "flake.lock", "docs/operations/korolev-windows.md", "README.md"],
+      "commands": [["nix", "flake", "update", "plannotator-packages"]]
+    },
+    {
       "repository": "omp-agent-setup",
+      "mode": "nix",
       "branch": "automation/update-nix-dependencies",
       "paths": ["flake.lock"],
       "commands": [["nix", "flake", "update"]]
     },
     {
       "repository": "erenshor-data-mining",
+      "mode": "nix",
       "branch": "automation/update-nix-dependencies",
       "paths": ["flake.lock", "package.json"],
       "commands": [

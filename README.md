@@ -18,6 +18,16 @@ gh workflow run update-nix-dependencies.yml \
   -f repository=erenshor-data-mining
 ```
 
+To propose a coordinated Plannotator release without updating the rest of the flake:
+
+```sh
+gh workflow run update-nix-dependencies.yml \
+  --repo glockyco/dependency-automation \
+  -f repository=nix-config -f mode=plannotator
+```
+
+Look for a PR on the Plannotator branch declared in the registry. The run leaves the checkout unchanged if no release meets the age and availability checks.
+
 Inspect the run and the target's pull request:
 
 ```sh
@@ -31,9 +41,9 @@ Before merging, review every changed lock or generated assertion and the depende
 
 ## What it changes
 
-[repositories.json](repositories.json) defines the targets, automation branches, allowed output paths and update commands. [automation.py](automation.py) runs a complete Nix flake update and any declared regeneration commands. It fails if an update changes a path outside that target's allowlist.
+[repositories.json](repositories.json) defines the targets, update modes, branches, allowed output paths and commands. The normal mode updates the complete flake lock and any declared generated state. The Plannotator mode resolves a matching release in [the release selector](plannotator.py), then advances the three pins and updates just their Nix input. The controller rejects changes outside the selected mode's allowlist.
 
-The workflow uses a repository-scoped GitHub App token to create or refresh one review-only pull request per target. It does not merge pull requests or activate the updated configuration. App-authored pull requests start the target's normal CI.
+The workflow uses a repository-scoped GitHub App token to create or refresh one review-only pull request per target and update mode. It does not merge pull requests or activate the updated configuration. App-authored pull requests start the target's normal CI.
 
 ## Configure access
 

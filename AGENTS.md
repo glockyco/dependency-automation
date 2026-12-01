@@ -19,8 +19,9 @@ requests. It stores automation policy, not application code.
 ## Ownership
 
 Hosted Renovate owns native package managers and GitHub Actions. This repository
-owns only the Nix state listed in `repositories.json`. A target repository must
-disable Renovate's Nix manager before onboarding.
+owns Nix inputs and files that must change with them, as listed per mode in
+`repositories.json`. A target repository must disable Renovate's Nix manager
+before onboarding, so the two updaters cannot race.
 
 The target repository owns dependency closure and CI. Add a post-update command
 only when one Nix change requires matching generated state. Do not hide project
