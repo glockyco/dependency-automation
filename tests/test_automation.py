@@ -27,6 +27,7 @@ class AutomationTests(unittest.TestCase):
     def entry(repository: str = "example") -> dict[str, object]:
         return {
             "repository": repository,
+            "mode": "nix",
             "branch": "automation/update-nix-dependencies",
             "paths": ["flake.lock"],
             "commands": [["nix", "flake", "update"]],

@@ -8,8 +8,11 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import plannotator
+
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+$")
-REQUIRED_KEYS = {"repository", "branch", "paths", "commands"}
+MODES = ("nix", "plannotator")
+REQUIRED_KEYS = {"repository", "mode", "branch", "paths", "commands"}
 
 
 class RegistryError(ValueError):
@@ -32,7 +35,8 @@ def load_registry(path: Path) -> list[dict[str, Any]]:
     if not isinstance(repositories, list) or not repositories:
         raise RegistryError("Registry repositories must be a non-empty list")
 
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    branches: set[tuple[str, str]] = set()
     validated: list[dict[str, Any]] = []
     for entry in repositories:
         if not isinstance(entry, dict) or set(entry) != REQUIRED_KEYS:
@@ -41,13 +45,19 @@ def load_registry(path: Path) -> list[dict[str, Any]]:
         repository = entry["repository"]
         if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository):
             raise RegistryError(f"Invalid repository name: {repository!r}")
-        if repository in seen:
-            raise RegistryError(f"Duplicate repository: {repository}")
-        seen.add(repository)
+        mode = entry["mode"]
+        if mode not in MODES:
+            raise RegistryError(f"Unknown update mode for {repository}: {mode!r}")
+        if (repository, mode) in seen:
+            raise RegistryError(f"Duplicate update mode for {repository}: {mode}")
+        seen.add((repository, mode))
 
         branch = entry["branch"]
         if not isinstance(branch, str) or not branch.startswith("automation/"):
             raise RegistryError(f"Invalid automation branch for {repository}: {branch!r}")
+        if (repository, branch) in branches:
+            raise RegistryError(f"Duplicate update branch for {repository}: {branch}")
+        branches.add((repository, branch))
 
         paths = entry["paths"]
         if not isinstance(paths, list) or not paths or len(paths) != len(set(paths)):
@@ -69,20 +79,28 @@ def load_registry(path: Path) -> list[dict[str, Any]]:
                 or not all(isinstance(argument, str) and argument and "\0" not in argument for argument in command)
             ):
                 raise RegistryError(f"Commands for {repository} must be non-empty argument arrays")
-        if commands[0] != ["nix", "flake", "update"]:
+        if mode == "nix" and commands[0] != ["nix", "flake", "update"]:
             raise RegistryError(f"The first command for {repository} must update the complete flake lock")
+        if mode == "plannotator" and (
+            repository != "nix-config"
+            or set(paths) != set(plannotator.PINS) | {"flake.lock"}
+            or commands != [["nix", "flake", "update", plannotator.INPUT]]
+        ):
+            raise RegistryError("Plannotator must update only its declared pins and targeted Nix input")
 
         validated.append(entry)
 
     return validated
 
 
-def select_repositories(registry: list[dict[str, Any]], target: str) -> list[dict[str, Any]]:
-    if target == "all":
-        return registry
-    selected = [entry for entry in registry if entry["repository"] == target]
+def select_repositories(registry: list[dict[str, Any]], target: str, mode: str = "all") -> list[dict[str, Any]]:
+    selected = [
+        entry
+        for entry in registry
+        if (target == "all" or entry["repository"] == target) and (mode == "all" or entry["mode"] == mode)
+    ]
     if not selected:
-        raise RegistryError(f"Unknown repository: {target}")
+        raise RegistryError(f"No update registered for repository {target} with mode {mode}")
     return selected
 
 
@@ -104,10 +122,18 @@ def changed_paths(checkout: Path) -> set[str]:
     return set(tracked) | set(untracked)
 
 
-def update_repository(registry: list[dict[str, Any]], repository: str, checkout: Path) -> list[str]:
-    entry = select_repositories(registry, repository)[0]
+def update_repository(
+    registry: list[dict[str, Any]], repository: str, checkout: Path, mode: str = "nix"
+) -> list[str]:
+    entry = select_repositories(registry, repository, mode)[0]
     if not checkout.is_dir():
         raise RegistryError(f"Checkout does not exist: {checkout}")
+
+    revision = None
+    if mode == "plannotator":
+        revision = plannotator.prepare_update(checkout)
+        if revision is None:
+            return []
 
     for command in entry["commands"]:
         subprocess.run(command, cwd=checkout, check=True)
@@ -116,6 +142,10 @@ def update_repository(registry: list[dict[str, Any]], repository: str, checkout:
     unexpected = sorted(changed - set(entry["paths"]))
     if unexpected:
         raise RegistryError(f"Update for {repository} changed unmanaged paths: {', '.join(unexpected)}")
+    if revision is not None:
+        plannotator.validate_lock(checkout, revision)
+        if changed != set(entry["paths"]):
+            raise RegistryError("Plannotator update did not change every coordinated pin and lock")
     return sorted(changed)
 
 
@@ -130,10 +160,12 @@ def parser() -> argparse.ArgumentParser:
 
     matrix_parser = subparsers.add_parser("matrix", help="Emit a GitHub Actions matrix")
     matrix_parser.add_argument("--target", default="all")
+    matrix_parser.add_argument("--mode", choices=("all", *MODES), default="all")
 
     update_parser = subparsers.add_parser("update", help="Run and validate one repository update")
     update_parser.add_argument("--repository", required=True)
     update_parser.add_argument("--checkout", type=Path, required=True)
+    update_parser.add_argument("--mode", choices=MODES, default="nix")
     return command_parser
 
 
@@ -142,11 +174,11 @@ def main() -> int:
     try:
         registry = load_registry(arguments.registry)
         if arguments.command == "matrix":
-            print(json.dumps({"include": select_repositories(registry, arguments.target)}, separators=(",", ":")))
+            print(json.dumps({"include": select_repositories(registry, arguments.target, arguments.mode)}, separators=(",", ":")))
         else:
-            changed = update_repository(registry, arguments.repository, arguments.checkout)
+            changed = update_repository(registry, arguments.repository, arguments.checkout, arguments.mode)
             print(json.dumps({"repository": arguments.repository, "changed": changed}, separators=(",", ":")))
-    except (RegistryError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

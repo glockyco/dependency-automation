@@ -10,6 +10,14 @@ on:
         required: true
         default: all
         type: string
+      mode:
+        description: Which update to run
+        type: choice
+        default: nix
+        options:
+          - nix
+          - plannotator
+          - all
 
 concurrency:
   group: update-nix-dependencies
@@ -34,12 +42,13 @@ jobs:
         id: matrix
         env:
           TARGET: ${{ inputs.repository || 'all' }}
+          MODE: ${{ inputs.mode || 'all' }}
         run: |
-          matrix="$(python3 automation.py matrix --target "$TARGET")"
+          matrix="$(python3 automation.py matrix --target "$TARGET" --mode "$MODE")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   update:
-    name: Update ${{ matrix.repository }}
+    name: Update ${{ matrix.repository }} (${{ matrix.mode }})
     needs: registry
     runs-on: ubuntu-latest
     strategy:
@@ -76,9 +85,12 @@ jobs:
 
       - name: Refresh and validate managed state
         id: refresh
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          MODE: ${{ matrix.mode }}
         run: |
           python3 automation.py update \
-            --repository "${{ matrix.repository }}" \
+            --repository "$REPOSITORY" --mode "$MODE" \
             --checkout target
           if [ -n "$(git -C target status --porcelain)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -98,16 +110,16 @@ jobs:
           delete-branch: true
           sign-commits: true
           commit-message: |
-            chore(nix): update locked inputs
+            ${{ matrix.mode == 'plannotator' && 'chore(deps): update Plannotator' || 'chore(nix): update locked inputs' }}
 
-            Refresh the complete Nix lock and every declared matching assertion.
-          title: "chore(nix): update locked inputs"
+            ${{ matrix.mode == 'plannotator' && 'Keep the Plannotator native executables and OMP extension on one eligible release.' || 'Refresh the complete Nix lock and every declared matching assertion.' }}
+          title: >-
+            ${{ matrix.mode == 'plannotator' && 'chore(deps): update Plannotator' || 'chore(nix): update locked inputs' }}
           body: |
-            Automated complete Nix dependency update from the central policy in
-            `glockyco/dependency-automation`.
+            Automated ${{ matrix.mode }} dependency update from `glockyco/dependency-automation`.
 
-            This pull request is review-only. Merge only after the managed
-            repository's required CI checks pass.
+            This pull request is review-only. Check the target repository's
+            required CI and release acceptance before merging.
 
             Source run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -115,11 +127,12 @@ jobs:
         if: steps.refresh.outputs.changed == 'true'
         env:
           OPERATION: ${{ steps.pull-request.outputs.pull-request-operation }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
         run: |
           case "$OPERATION" in
-            created|updated) ;;
-            *)
-              echo "Expected a created or updated pull request, got: ${OPERATION:-none}" >&2
-              exit 1
+            created|updated|none)
+              if [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then exit 0; fi
               ;;
           esac
+          echo "Expected a review pull request, got operation ${OPERATION:-none} and number ${PR_NUMBER:-none}" >&2
+          exit 1
