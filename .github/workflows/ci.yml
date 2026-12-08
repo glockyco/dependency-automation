@@ -28,3 +28,8 @@ jobs:
           reporter: github-check
           filter_mode: nofilter
           fail_level: error
+
+  # Checks what Renovate cannot: release-age gates for lock file maintenance and
+  # versions that must change together across files.
+  renovate-policy:
+    uses: glockyco/renovate-config/.github/workflows/consumer.yml@f7c7140e7551497648b99ea4f2f6ac655a81f0da # v1.0.0
