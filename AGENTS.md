@@ -29,18 +29,10 @@ package management behind a generic controller abstraction.
 
 ## Verification
 
-Run before each commit:
+Run targeted Python unit tests and `actionlint` without asking. To run one test, select it by name with `cd tests && PYTHONPATH=.. python3 -m unittest test_automation.AutomationTests.<method>`. The full CI commands are in [Development](README.md#development).
 
-```sh
-python3 -m unittest discover -s tests -v
-actionlint
-```
+## Live onboarding
 
-A registry change also requires a targeted live workflow run. Verify the App
-identity, the complete changed-path set, and normal target CI before calling the
-onboarding complete.
+Ask before changing the GitHub App installation or dispatching the update workflow. Dispatch can create or refresh pull requests and its default target is `all`. For approved onboarding, dispatch only the named repository and update mode. Verify the App identity, the complete changed-path set, and normal target CI before calling the onboarding complete.
 
-## Commit policy
-
-Use Conventional Commits. Give every commit a body that explains why the change
-exists. Keep one logical change in each commit.
+Commits follow `skill://commit-policy`.
