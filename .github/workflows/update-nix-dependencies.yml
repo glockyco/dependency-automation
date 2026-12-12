@@ -2,7 +2,9 @@ name: Update Nix dependencies
 
 on:
   schedule:
-    - cron: "0 4 * * 6"
+    # GitHub delays and can drop scheduled runs at the start of an hour, when
+    # load peaks, so the weekly run starts at an odd minute.
+    - cron: "23 4 * * 6"
   workflow_dispatch:
     inputs:
       repository:
